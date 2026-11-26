@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use hass_rs::{self, HassClient, HassError, HassEvent, WSEvent};
-use log::{debug, error, info, warn};
+use log::{debug, error, info};
 use tokio::{
     sync::{Mutex, mpsc},
     task::JoinHandle,
@@ -69,7 +69,10 @@ impl HAClientBuilder {
     }
 
     pub fn start(self) -> HAClient {
-        debug!("HAClient started with subscriptions: {:?}", &self.subscriptions.keys());
+        debug!(
+            "HAClient started with subscriptions: {:?}",
+            &self.subscriptions.keys()
+        );
         let state = Arc::new(self.state);
         HAClient {
             state: state.clone(),

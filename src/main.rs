@@ -5,10 +5,11 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 
 mod args;
+mod ha_types;
 mod handler;
 mod homeassistant;
+mod mqtt_types;
 mod ticker;
-mod types;
 use crate::handler::{Handler, HandlerArgs};
 
 mod handlers {

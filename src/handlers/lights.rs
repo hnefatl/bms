@@ -1,4 +1,4 @@
-use crate::{handler::HandlerArgs, homeassistant::HAClientBuilder, types::Entity};
+use crate::{handler::HandlerArgs, homeassistant::HAClientBuilder, mqtt_types::Entity};
 
 pub const HANDLER: Handler = Handler {};
 

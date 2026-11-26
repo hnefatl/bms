@@ -6,9 +6,10 @@ use tokio::{
 };
 
 use crate::{
+    ha_types::{InputBooleanState, recv_typed},
     handler::{HandlerArgs, loopable},
     homeassistant::HAClientBuilder,
-    types::{AqaraTemperatureSensor, Entity, IKEAShortcutButton, IKEAShortcutButtonAction},
+    mqtt_types::{AqaraTemperatureSensor, Entity, IKEAShortcutButton, IKEAShortcutButtonAction},
 };
 
 const RESET_TIME: jiff::civil::Time = jiff::civil::Time::constant(2, 0, 0, 0);
@@ -77,8 +78,8 @@ impl MedicationReminder {
     }
 
     async fn handle_shower_state(&self, mut receiver: mpsc::Receiver<HassEvent>) -> ! {
-        while let Some(e) = receiver.recv().await {
-            info!("shower state: {:?}", e)
+        while let Some(e) = recv_typed::<_, InputBooleanState>(&mut receiver).await {
+            info!("shower state new: {:?}", e.new)
         }
         std::future::pending().await
     }

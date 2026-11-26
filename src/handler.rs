@@ -3,7 +3,7 @@ use log::error;
 use rumqttc::{AsyncClient, Event, Packet, Publish};
 use tokio::task::JoinSet;
 
-use crate::{homeassistant::HAClientBuilder, types::Entity};
+use crate::{homeassistant::HAClientBuilder, mqtt_types::Entity};
 
 #[derive(Clone)]
 pub struct HandlerArgs {
