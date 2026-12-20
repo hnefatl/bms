@@ -1,4 +1,6 @@
-use crate::{handler::HandlerArgs, homeassistant::HAClientBuilder, mqtt_types::Entity};
+use tokio::task::JoinSet;
+
+use crate::{handler::HandlerArgs, mqtt_types::Entity};
 
 pub const HANDLER: Handler = Handler {};
 
@@ -7,11 +9,8 @@ impl crate::handler::Handler for Handler {
     fn mqtt_entities(&self) -> Vec<&dyn Entity> {
         vec![]
     }
-    fn start(
-        &'static self,
-        _tasks: &mut tokio::task::JoinSet<!>,
-        _args: HandlerArgs,
-        _ha_client: &mut HAClientBuilder,
-    ) {
+    fn ha_entities(&self) -> Vec<&crate::homeassistant::EntitySubscription> {
+        vec![]
     }
+    fn start(&'static self, tasks: &mut JoinSet<!>, args: HandlerArgs) {}
 }

@@ -1,18 +1,31 @@
 use async_channel::{Receiver, RecvError};
 use log::error;
 use rumqttc::{AsyncClient, Event, Packet, Publish};
+use std::sync::Arc;
 use tokio::task::JoinSet;
 
-use crate::{homeassistant::HAClientBuilder, mqtt_types::Entity};
+use crate::{
+    homeassistant::{EntitySubscription, HAClient},
+    mqtt_types::Entity,
+};
 
 #[derive(Clone)]
 pub struct HandlerArgs {
     pub mqtt_client: AsyncClient,
     mqtt_events: Receiver<Event>,
+    pub ha_client: Arc<HAClient>,
 }
 impl HandlerArgs {
-    pub fn new(mqtt_client: AsyncClient, mqtt_events: Receiver<Event>) -> Self {
-        HandlerArgs { mqtt_client, mqtt_events }
+    pub fn new(
+        mqtt_client: AsyncClient,
+        mqtt_events: Receiver<Event>,
+        ha_client: Arc<HAClient>,
+    ) -> Self {
+        HandlerArgs {
+            mqtt_client,
+            mqtt_events,
+            ha_client,
+        }
     }
 
     /// Receive a publish from the queue, handling queue shutdown.
@@ -33,8 +46,9 @@ impl HandlerArgs {
 
 pub trait Handler {
     fn mqtt_entities(&self) -> Vec<&dyn Entity>;
+    fn ha_entities(&self) -> Vec<&EntitySubscription>;
 
-    fn start(&'static self, tasks: &mut JoinSet<!>, args: HandlerArgs, ha_client: &mut HAClientBuilder);
+    fn start(&'static self, tasks: &mut JoinSet<!>, args: HandlerArgs);
 }
 
 /// Run the given function until cancelled, printing errors and restarting.
