@@ -1,7 +1,7 @@
 use clap::Parser;
 use log::{error, info};
 use rumqttc::{AsyncClient, ConnectionError, Event, EventLoop, MqttOptions, Packet, QoS};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::task::JoinSet;
 
 mod args;
@@ -27,9 +27,6 @@ async fn main() -> anyhow::Result<()> {
     env_logger::init();
     let args = args::Args::parse();
 
-    info!("Connecting to HomeAssistant on {}", &args.ha_url);
-    let mut ha_client_builder = homeassistant::HAClientBuilder::new(args.ha_url, args.ha_token);
-
     let mut mqttoptions = MqttOptions::new("bms", &args.mqtt_host, args.mqtt_port);
     mqttoptions.set_keep_alive(Duration::from_secs(5));
     mqttoptions.set_credentials(&args.mqtt_username, &args.mqtt_password);
@@ -47,23 +44,32 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let (sender, receiver) = async_channel::bounded(256);
-    let handler_args = HandlerArgs::new(mqtt_client.clone(), receiver);
+    let ha_client = homeassistant::HAClient::new(args.ha_url, args.ha_token);
 
     let mut joinset = JoinSet::new();
     for handler in HANDLERS {
         // TODO: better failure mode here? fallible initial setup step?
         for entity in handler.mqtt_entities() {
-            info!("Subscribing to {}", entity.topic());
+            info!("Subscribing to MQTT topic: {}", entity.topic());
             mqtt_client
                 .subscribe(entity.topic(), QoS::AtLeastOnce)
                 .await
                 .unwrap();
         }
-        handler.start(&mut joinset, handler_args.clone(), &mut ha_client_builder);
+        for entity in handler.ha_entities() {
+            info!("Subscribing to HA entity: {}", entity.id);
+            ha_client.subscribe(entity).await;
+        }
     }
 
-    let ha_client = ha_client_builder.start();
+    let ha_client_arc = Arc::new(ha_client);
+
+    let (sender, receiver) = async_channel::bounded(256);
+    let handler_args = HandlerArgs::new(mqtt_client.clone(), receiver, ha_client_arc.clone());
+
+    for handler in HANDLERS {
+        handler.start(&mut joinset, handler_args.clone());
+    }
 
     loop {
         tokio::select! {
@@ -88,10 +94,14 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     joinset.abort_all();
-    info!("Waiting for HA client to terminate...");
-    ha_client.close().await;
     info!("Waiting for handlers to terminate...");
     while let Some(Err(_)) = joinset.join_next().await {}
+    info!("Waiting for HA client to terminate...");
+    if let Ok(client) = Arc::try_unwrap(ha_client_arc) {
+        client.close().await;
+    } else {
+        error!("Dangling references to HA client, not cleaning up properly.");
+    }
     Ok(())
 }
 
