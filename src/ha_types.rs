@@ -4,6 +4,7 @@ use hass_rs::HassEntity;
 use log::error;
 
 pub struct TypedEvent<T> {
+    #[allow(dead_code)]
     pub old: State<T>,
     pub new: State<T>,
 }
@@ -39,16 +40,16 @@ impl<E: Display, T: FromStr<Err = E>> From<HassEntity> for State<T> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum InputBooleanState {
+pub enum OnOff {
     On,
     Off,
 }
-impl FromStr for InputBooleanState {
+impl FromStr for OnOff {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
-            "on" => Ok(InputBooleanState::On),
-            "off" => Ok(InputBooleanState::Off),
+            "on" => Ok(OnOff::On),
+            "off" => Ok(OnOff::Off),
             s => Err(format!("unknown value for InputBooleanState: {}", s)),
         }
     }
