@@ -2,61 +2,54 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs";
     naersk.url = "github:nix-community/naersk";
-    # Just used for rustChannelOf
-    nixpkgs-mozilla.url = "github:mozilla/nixpkgs-mozilla";
+    rust-overlay.url = "github:oxalica/rust-overlay";
   };
 
   outputs =
-    inputs@{
-      self,
+    {
       nixpkgs,
-      flake-parts,
       naersk,
-      nixpkgs-mozilla,
+      rust-overlay,
+      ...
     }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs {
         inherit system;
-        overlays = [
-          (import nixpkgs-mozilla)
-        ];
-        config = { };
+        overlays = [ (import rust-overlay) ];
       };
 
-      toolchain =
-        (pkgs.rustChannelOf {
-          rustToolchain = ./rust-toolchain.toml;
-          sha256 = "sha256-MFHoWVcPZKjFrLnQnodCXbUsfZcofGfo9tV9fTTvklg=";
-        }).rust;
+      toolchain = (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml).override {
+        extensions = [
+          "clippy"
+          "rustfmt"
+        ];
+      };
 
       naersk' = pkgs.callPackage naersk {
         cargo = toolchain;
         rustc = toolchain;
       };
     in
-    rec {
-      # The binary built from this flake.
-      packages.${system}.default = naersk'.buildPackage rec {
+    {
+      packages.${system}.default = naersk'.buildPackage {
         src = ./.;
-        nativeBuildInputs = with pkgs; [
-        ];
+        nativeBuildInputs = [ ];
         RUST_SRC_PATH = pkgs.rustPlatform.rustLibSrc;
       };
 
-      # The devshell to use when developing in this flake.
       devShells.${system}.default = pkgs.mkShell {
-        nativeBuildInputs =
-          with pkgs;
-          [
-            cargo
-            pkg-config
-          ]
-          ++ packages.${system}.default.nativeBuildInputs;
+        nativeBuildInputs = [
+          toolchain
+          pkgs.pkg-config
+        ]
+        ++ pkgs.lib.optionals (pkgs ? clippy) [ ]
+        ++ (
+          # Reuse build-time native inputs without duplicating toolchain
+          [ ]);
 
         RUST_SRC_PATH = pkgs.rustPlatform.rustLibSrc;
-        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [];
+        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ ];
       };
     };
 }
-
