@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, fmt::Display, sync::Arc, time::Duration};
 
 use hass_rs::{self, HassClient, HassError, HassEvent, WSEvent};
 use log::{debug, error, info, warn};
@@ -98,14 +98,16 @@ impl HAClient {
         self.with_client(async move |client| {
             client
                 .call_service(domain.clone(), service.clone(), service_data.clone())
-                .await?;
-            Ok(())
+                .await
         })
         .await
     }
 
     /// Perform a function on the client, retrying indefinitely until it succeeds.
-    async fn with_client<T, F: AsyncFn(&mut HassClient) -> anyhow::Result<T>>(&self, f: F) -> T {
+    async fn with_client<T, E: Display, F: AsyncFn(&mut HassClient) -> Result<T, E>>(
+        &self,
+        f: F,
+    ) -> T {
         loop {
             let mut guard = self.state.client.lock().await;
             if let Some(client) = guard.as_mut() {
@@ -178,7 +180,7 @@ impl ClientState {
     }
 
     async fn try_connect(&self) -> Result<(HassClient, mpsc::Receiver<WSEvent>), HassError> {
-        let mut client = HassClient::new(&self.url).await?;
+        let client = HassClient::new(&self.url).await?;
         client.auth_with_longlivedtoken(&self.token).await?;
         let receiver = client.subscribe_event(STATE_CHANGED_EVENT).await?;
         Ok((client, receiver))
