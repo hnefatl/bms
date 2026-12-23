@@ -8,6 +8,7 @@ use std::{
 
 use hass_rs::{self, HassClient, HassError, HassEvent, WSEvent};
 use log::{debug, error, info, warn};
+use serde_json::json;
 use tokio::{
     sync::{Mutex, RwLock, SetOnce, mpsc},
     task::JoinHandle,
@@ -15,9 +16,9 @@ use tokio::{
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use crate::ha_types::{State, TypedEvent};
+use crate::ha_types::{OnOff, State, TypedEvent};
 
-const STATE_CHANGED_EVENT: &'static str = "state_changed";
+const STATE_CHANGED_EVENT: &str = "state_changed";
 
 /// User-facing construction of an entity state subscription.
 pub struct EntitySubscription {
@@ -44,13 +45,11 @@ impl EntitySubscription {
         })
     }
     /// Return the next new state from the channel, warning but ignoring invalid values.
-    pub async fn recv_new_value<T: Debug + FromStr<Err = E>, E: Display>(
-        &self,
-    ) -> Option<T> {
+    pub async fn recv_new_value<T: Debug + FromStr<Err = E>, E: Display>(&self) -> Option<T> {
         match self.recv().await?.new {
             State::Value(v) => Some(v),
             v => {
-                warn!("Bad value for {}: {:?}", &self.id, v);
+                warn!("Bad value for {}: {:?}", self.id, v);
                 None
             }
         }
@@ -192,7 +191,7 @@ impl ClientState {
             return;
         };
 
-        info!("Connecting to HA on {}...", &self.url);
+        info!("Connecting to HA on {}...", self.url);
         match self.try_connect().await {
             Ok((client, receiver)) => {
                 info!("Connected to HA");
@@ -249,4 +248,39 @@ impl ClientState {
 
 async fn try_ping(c: &mut HassClient) -> bool {
     matches!(timeout(Duration::from_secs(30), c.ping()).await, Ok(Ok(())))
+}
+
+pub struct InputBoolean<'a> {
+    id: String,
+    client: &'a HAClient,
+}
+impl<'a> InputBoolean<'a> {
+    pub fn new<S: Into<String>>(id: S, client: &'a HAClient) -> Self {
+        Self {
+            id: id.into(),
+            client,
+        }
+    }
+    async fn call(&self, action: &str) {
+        self.client
+            .call_service("input_boolean", action, Some(json!({"entity_id": self.id})))
+            .await
+    }
+    pub async fn turn_on(&self) {
+        self.call("turn_on").await
+    }
+    pub async fn turn_off(&self) {
+        self.call("turn_off").await
+    }
+    pub async fn toggle(&self) {
+        self.call("toggle").await
+    }
+    pub async fn set(&self, v: OnOff) {
+        self.call(if v == OnOff::On {
+            "turn_on"
+        } else {
+            "turn_off"
+        })
+        .await
+    }
 }

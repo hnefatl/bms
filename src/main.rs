@@ -34,7 +34,7 @@ async fn main() -> anyhow::Result<()> {
 
     info!(
         "Connecting to MQTT on {}:{}",
-        &args.mqtt_host, args.mqtt_port
+        args.mqtt_host, args.mqtt_port
     );
     let (mqtt_client, mut eventloop) = AsyncClient::new(mqttoptions, 256);
 
