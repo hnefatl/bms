@@ -1,4 +1,10 @@
-use std::{collections::HashMap, fmt::Display, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    fmt::{Debug, Display},
+    str::FromStr,
+    sync::Arc,
+    time::Duration,
+};
 
 use hass_rs::{self, HassClient, HassError, HassEvent, WSEvent};
 use log::{debug, error, info, warn};
@@ -8,6 +14,8 @@ use tokio::{
     time::{interval, timeout},
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
+
+use crate::ha_types::{State, TypedEvent};
 
 const STATE_CHANGED_EVENT: &'static str = "state_changed";
 
@@ -23,6 +31,28 @@ impl EntitySubscription {
         Self {
             id: entity_id,
             receiver: SetOnce::const_new(),
+        }
+    }
+    /// Receive the next state change and parse the HA payload into a type.
+    /// If the message can't be parsed, a warning is logged and `None` is returned.
+    pub async fn recv<T: FromStr<Err = E>, E: Display>(&self) -> Option<TypedEvent<T>> {
+        let event = self.receiver.wait().await.lock().await.recv().await?;
+
+        Some(TypedEvent {
+            old: event.data.old_state.into(),
+            new: event.data.new_state.into(),
+        })
+    }
+    /// Return the next new state from the channel, warning but ignoring invalid values.
+    pub async fn recv_new_value<T: Debug + FromStr<Err = E>, E: Display>(
+        &self,
+    ) -> Option<T> {
+        match self.recv().await?.new {
+            State::Value(v) => Some(v),
+            v => {
+                warn!("Bad value for {}: {:?}", &self.id, v);
+                None
+            }
         }
     }
 }
@@ -89,12 +119,14 @@ impl HAClient {
         error!("Subscription handler exited rather than being aborted");
     }
 
-    pub async fn call_service(
+    pub async fn call_service<S: Into<String>>(
         &self,
-        domain: String,
-        service: String,
+        domain: S,
+        service: S,
         service_data: Option<serde_json::Value>,
     ) {
+        let domain = domain.into();
+        let service = service.into();
         self.with_client(async move |client| {
             client
                 .call_service(domain.clone(), service.clone(), service_data.clone())
