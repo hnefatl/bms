@@ -1,9 +1,9 @@
-use log::{debug, info, warn};
+use log::{debug, info};
 use serde_json::json;
 use tokio::{sync::Mutex, task::JoinSet};
 
 use crate::{
-    ha_types::{InputBooleanState, recv_typed},
+    ha_types::InputBooleanState,
     handler::{HandlerArgs, loopable},
     homeassistant::EntitySubscription,
     mqtt_types::{AqaraTemperatureSensor, Entity, IKEAShortcutButton, IKEAShortcutButtonAction},
@@ -75,13 +75,12 @@ impl MedicationReminder {
     }
 
     async fn handle_shower_state(&self, args: HandlerArgs) -> ! {
-        let mut shower_active = self.shower_active.receiver.wait().await.lock().await;
-        while let Some(e) = recv_typed::<_, InputBooleanState>(&mut shower_active).await {
-            debug!("shower state new: {:?}", &e.new);
-            let crate::ha_types::State::Value(v) = e.new else {
-                warn!("Bad value for shower state: {:?}", &e.new);
-                continue;
-            };
+        while let Some(v) = self
+            .shower_active
+            .recv_new_value::<InputBooleanState, _>()
+            .await
+        {
+            debug!("shower state new: {:?}", &v);
             let operation = if v == InputBooleanState::On {
                 "turn_on"
             } else {
@@ -90,7 +89,7 @@ impl MedicationReminder {
             let payload = json!({"entity_id": "input_boolean.medication_take"});
             // TODO: struct representing a switch w/ an Arc to a client.
             args.ha_client
-                .call_service("input_boolean".into(), operation.into(), Some(payload))
+                .call_service("input_boolean", operation, Some(payload))
                 .await;
         }
         std::future::pending().await

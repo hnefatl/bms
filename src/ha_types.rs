@@ -1,24 +1,11 @@
 use std::{fmt::Display, str::FromStr};
 
-use hass_rs::{HassEntity, HassEvent};
+use hass_rs::HassEntity;
 use log::error;
-use tokio::sync::mpsc;
 
 pub struct TypedEvent<T> {
     pub old: State<T>,
     pub new: State<T>,
-}
-/// Receive from a channel and parse the HA payload into a type.
-/// If the message can't be parsed, a warning is logged and `None` is returned.
-pub async fn recv_typed<E: Display, T: FromStr<Err = E>>(
-    receiver: &mut mpsc::Receiver<HassEvent>,
-) -> Option<TypedEvent<T>> {
-    let event = receiver.recv().await?;
-
-    Some(TypedEvent {
-        old: event.data.old_state.into(),
-        new: event.data.new_state.into(),
-    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -31,14 +18,22 @@ impl<E: Display, T: FromStr<Err = E>> From<Option<HassEntity>> for State<T> {
     fn from(value: Option<HassEntity>) -> Self {
         match value {
             None => Self::Unknown,
-            Some(entity) if entity.state.to_lowercase() == "unavailable" => Self::Unavailable,
-            Some(entity) => match T::from_str(&entity.state) {
+            Some(entity) => entity.into(),
+        }
+    }
+}
+impl<E: Display, T: FromStr<Err = E>> From<HassEntity> for State<T> {
+    fn from(value: HassEntity) -> Self {
+        if value.state.to_lowercase() == "unavailable" {
+            Self::Unavailable
+        } else {
+            match T::from_str(&value.state) {
                 Ok(v) => Self::Value(v),
                 Err(e) => {
-                    error!("Unexpected state format ({}): {}", e, entity.state);
+                    error!("Unexpected state format ({}): {}", e, value.state);
                     Self::Unknown
                 }
-            },
+            }
         }
     }
 }
