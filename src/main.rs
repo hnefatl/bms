@@ -93,14 +93,17 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     }
+    let _ = mqtt_client.disconnect().await;
     joinset.abort_all();
     info!("Waiting for handlers to terminate...");
     while let Some(Err(_)) = joinset.join_next().await {}
     info!("Waiting for HA client to terminate...");
+    let arc_count = Arc::strong_count(&ha_client_arc);
     if let Ok(client) = Arc::try_unwrap(ha_client_arc) {
         client.close().await;
     } else {
-        error!("Dangling references to HA client, not cleaning up properly.");
+        // TODO: fix dangling references?
+        error!("Dangling references to HA client (approx {arc_count}), not cleaning up properly.",);
     }
     Ok(())
 }

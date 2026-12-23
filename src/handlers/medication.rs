@@ -87,7 +87,8 @@ impl MedicationReminder {
             } else {
                 "turn_off"
             };
-            let payload = json!({"entity_id": "input_boolean.medication_taken"});
+            let payload = json!({"entity_id": "input_boolean.medication_take"});
+            // TODO: struct representing a switch w/ an Arc to a client.
             args.ha_client
                 .call_service("input_boolean".into(), operation.into(), Some(payload))
                 .await;
