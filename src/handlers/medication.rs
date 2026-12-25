@@ -77,6 +77,8 @@ impl MedicationReminder {
         while let Some(v) = self.shower_active.recv_new_value::<OnOff, _>().await {
             debug!("shower state new: {:?}", v);
             medication_taken.set(v).await;
+            let s = medication_taken.get().await;
+            debug!("medication taken state: {:?}", s);
         }
         std::future::pending().await
     }

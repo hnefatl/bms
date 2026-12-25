@@ -7,7 +7,8 @@ use std::{
 };
 
 use hass_rs::{self, HassClient, HassError, HassEvent, WSEvent};
-use log::{debug, error, info, warn};
+use log::{debug, error, info, trace, warn};
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use tokio::{
     sync::{Mutex, RwLock, SetOnce, mpsc},
@@ -66,10 +67,10 @@ pub struct HAClient {
     event_reader_handle: JoinHandle<()>,
 }
 impl HAClient {
-    pub fn new(url: String, token: String) -> Self {
+    pub fn new(sockaddr: String, token: String) -> Self {
         let (state_sender, state_receiver) = mpsc::channel(256);
         let state = Arc::new(ClientState {
-            url,
+            sockaddr,
             token,
             client: Mutex::new(None),
             event_sender: state_sender,
@@ -105,7 +106,7 @@ impl HAClient {
         mut receiver: mpsc::Receiver<WSEvent>,
     ) {
         while let Some(e) = receiver.recv().await {
-            debug!("Received WSEvent: {:?}", e);
+            trace!("Received WSEvent: {:?}", e);
             let subscriptions = subscriptions.read().await;
             if let Some(entity_id) = &e.event.data.entity_id
                 && let Some(senders) = subscriptions.get(entity_id)
@@ -153,6 +154,29 @@ impl HAClient {
         }
     }
 
+    async fn get(&self, entity_id: &str) -> GetResponse {
+        async fn g(url: &str, token: &str) -> reqwest::Result<GetResponse> {
+            let client = reqwest::Client::new();
+            client
+                .get(url)
+                .bearer_auth(token)
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await
+        }
+
+        let url = format!("http://{}/api/states/{}", self.state.sockaddr, entity_id);
+        loop {
+            match g(&url, &self.state.token).await {
+                Ok(v) => return v,
+                Err(e) => warn!("Error on HA get: {e}"),
+            };
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    }
+
     pub async fn close(self) {
         self.event_reader_handle.abort();
         self.keepalive_handle.abort();
@@ -164,7 +188,7 @@ impl HAClient {
 }
 
 struct ClientState {
-    url: String,
+    sockaddr: String,
     token: String,
     tasks: TaskTracker,
     client: Mutex<Option<HassClient>>,
@@ -191,7 +215,7 @@ impl ClientState {
             return;
         };
 
-        info!("Connecting to HA on {}...", self.url);
+        info!("Connecting to HA on {}...", self.sockaddr);
         match self.try_connect().await {
             Ok((client, receiver)) => {
                 info!("Connected to HA");
@@ -211,7 +235,8 @@ impl ClientState {
     }
 
     async fn try_connect(&self) -> Result<(HassClient, mpsc::Receiver<WSEvent>), HassError> {
-        let client = HassClient::new(&self.url).await?;
+        let url = format!("ws://{}/api/websocket", self.sockaddr);
+        let client = HassClient::new(&url).await?;
         client.auth_with_longlivedtoken(&self.token).await?;
         let receiver = client.subscribe_event(STATE_CHANGED_EVENT).await?;
         Ok((client, receiver))
@@ -250,6 +275,12 @@ async fn try_ping(c: &mut HassClient) -> bool {
     matches!(timeout(Duration::from_secs(30), c.ping()).await, Ok(Ok(())))
 }
 
+#[derive(Deserialize)]
+struct GetResponse {
+    entity_id: String,
+    state: String,
+}
+
 pub struct InputBoolean<'a> {
     id: String,
     client: &'a HAClient,
@@ -282,5 +313,8 @@ impl<'a> InputBoolean<'a> {
             "turn_off"
         })
         .await
+    }
+    pub async fn get(&self) -> State<OnOff> {
+        self.client.get(&self.id).await.state.into()
     }
 }

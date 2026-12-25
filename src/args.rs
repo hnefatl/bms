@@ -15,7 +15,9 @@ pub struct Args {
     pub mqtt_password: String,
 
     #[arg(long)]
-    pub ha_url: String,
+    /// The socket address (host + port, no protocol prefix) of HomeAssistant.
+    /// This gets prefixed with https etc for websocket/https interaction.
+    pub ha_sockaddr: String,
     #[arg(long="ha-token-file", value_parser=parse_file_contents)]
     pub ha_token: String,
 

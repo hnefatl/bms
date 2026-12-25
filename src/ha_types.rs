@@ -25,16 +25,26 @@ impl<E: Display, T: FromStr<Err = E>> From<Option<HassEntity>> for State<T> {
 }
 impl<E: Display, T: FromStr<Err = E>> From<HassEntity> for State<T> {
     fn from(value: HassEntity) -> Self {
-        if value.state.to_lowercase() == "unavailable" {
-            Self::Unavailable
-        } else {
-            match T::from_str(&value.state) {
+        Self::from(value.state)
+    }
+}
+impl<E: Display, T: FromStr<Err = E>> From<String> for State<T> {
+    fn from(value: String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+impl<E: Display, T: FromStr<Err = E>> From<&str> for State<T> {
+    fn from(value: &str) -> Self {
+        match value {
+            "unknown" => Self::Unknown,
+            "unavailable" => Self::Unavailable,
+            _ => match T::from_str(value) {
                 Ok(v) => Self::Value(v),
                 Err(e) => {
-                    error!("Unexpected state format ({}): {}", e, value.state);
+                    error!("Unexpected state format ({}): {}", e, value);
                     Self::Unknown
                 }
-            }
+            },
         }
     }
 }
