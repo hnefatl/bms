@@ -70,6 +70,8 @@ async fn main() -> anyhow::Result<()> {
     for handler in HANDLERS {
         handler.start(&mut joinset, handler_args.clone());
     }
+    // Clean up unused references to ha_client_arc for shutdown later.
+    drop(handler_args);
 
     loop {
         tokio::select! {
