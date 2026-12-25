@@ -44,7 +44,7 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let ha_client = homeassistant::HAClient::new(args.ha_url, args.ha_token);
+    let ha_client = homeassistant::HAClient::new(args.ha_sockaddr, args.ha_token);
 
     let mut joinset = JoinSet::new();
     for handler in HANDLERS {
