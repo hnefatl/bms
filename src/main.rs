@@ -1,5 +1,5 @@
 use clap::Parser;
-use log::{error, info};
+use log::{error, info, warn};
 use rumqttc::{AsyncClient, ConnectionError, Event, EventLoop, MqttOptions, Packet, QoS};
 use std::{sync::Arc, time::Duration};
 use tokio::task::JoinSet;
@@ -70,6 +70,8 @@ async fn main() -> anyhow::Result<()> {
     for handler in HANDLERS {
         handler.start(&mut joinset, handler_args.clone());
     }
+    // Clean up unused references to ha_client_arc for shutdown later.
+    drop(handler_args);
 
     loop {
         tokio::select! {
@@ -102,8 +104,7 @@ async fn main() -> anyhow::Result<()> {
     if let Ok(client) = Arc::try_unwrap(ha_client_arc) {
         client.close().await;
     } else {
-        // TODO: fix dangling references?
-        error!("Dangling references to HA client (approx {arc_count}), not cleaning up properly.",);
+        warn!("Dangling references to HA client (approx {arc_count}), not cleaning up properly.",);
     }
     Ok(())
 }
