@@ -56,13 +56,21 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .unwrap();
         }
-        for entity in handler.ha_entities() {
-            info!("Subscribing to HA entity: {}", entity.id);
-            ha_client.subscribe(entity).await;
+        for subscription in handler.ha_subscriptions() {
+            info!("Subscribing to ha entity: {}", subscription.id);
+            ha_client.subscribe(subscription).await;
         }
     }
 
     let ha_client_arc = Arc::new(ha_client);
+    for handler in HANDLERS {
+        for entity in handler.ha_entities() {
+            info!("Initialising ha entity: {}", entity.id());
+            if let Err(e) = entity.init_client(ha_client_arc.clone()) {
+                error!("Failed to initialise: {e}")
+            }
+        }
+    }
 
     let (sender, receiver) = async_channel::bounded(256);
     let handler_args = HandlerArgs::new(mqtt_client.clone(), receiver, ha_client_arc.clone());

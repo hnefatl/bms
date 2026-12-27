@@ -1,47 +1,44 @@
 use log::{debug, info};
-use tokio::{sync::Mutex, task::JoinSet};
+use tokio::task::JoinSet;
 
 use crate::{
     ha_types::OnOff,
     handler::{HandlerArgs, loopable},
-    homeassistant::{EntitySubscription, InputBoolean},
+    homeassistant::{EntitySubscription, InputBoolean, LazyClientInit},
     mqtt_types::{AqaraTemperatureSensor, Entity, IKEAShortcutButton, IKEAShortcutButtonAction},
 };
 
 const RESET_TIME: jiff::civil::Time = jiff::civil::Time::constant(2, 0, 0, 0);
 
 pub static MEDICATION_REMINDER: MedicationReminder = MedicationReminder {
-    state: Mutex::const_new(State {
-        medication_taken: false,
-    }),
-    button: IKEAShortcutButton::new("zigbee2mqtt/medication_switch"),
+    meds_taken: InputBoolean::new("input_boolean.medication_taken"),
+    meds_switch: IKEAShortcutButton::new("zigbee2mqtt/medication_switch"),
     bathroom_sensor: AqaraTemperatureSensor::new("zigbee2mqtt/bathroom"),
     shower_active: EntitySubscription::new("input_boolean.shower_active"),
 };
 
 pub struct MedicationReminder {
-    state: Mutex<State>,
-    button: IKEAShortcutButton,
+    meds_taken: InputBoolean,
+    meds_switch: IKEAShortcutButton,
     bathroom_sensor: AqaraTemperatureSensor,
     shower_active: EntitySubscription,
-}
-#[derive(Debug)]
-pub struct State {
-    medication_taken: bool,
 }
 
 impl crate::handler::Handler for MedicationReminder {
     fn mqtt_entities(&self) -> Vec<&dyn Entity> {
-        vec![&self.button, &self.bathroom_sensor]
+        vec![&self.meds_switch, &self.bathroom_sensor]
     }
-    fn ha_entities(&self) -> Vec<&EntitySubscription> {
+    fn ha_subscriptions(&self) -> Vec<&EntitySubscription> {
         vec![&self.shower_active]
+    }
+    fn ha_entities(&self) -> Vec<&dyn LazyClientInit> {
+        vec![&self.meds_taken]
     }
 
     fn start(&'static self, tasks: &mut JoinSet<!>, args: HandlerArgs) {
         tasks.spawn(self.handle_daily_reset());
         tasks.spawn(loopable(args.clone(), |a| self.handle_button_press(a)));
-        tasks.spawn(self.handle_shower_state(args));
+        tasks.spawn(self.handle_shower_state());
     }
 }
 impl MedicationReminder {
@@ -50,16 +47,16 @@ impl MedicationReminder {
         loop {
             ticker.next().await;
             info!("Medication state reset");
-            self.state.lock().await.medication_taken = false;
+            self.meds_taken.turn_off().await;
         }
     }
 
     async fn handle_button_press(&self, args: HandlerArgs) -> anyhow::Result<()> {
         let p = args.recv().await;
-        match self.button.get_payload(&p).map(|p| p.action) {
+        match self.meds_switch.get_payload(&p).map(|p| p.action) {
             Some(IKEAShortcutButtonAction::On) => {
                 info!("Medication taken");
-                self.state.lock().await.medication_taken = true;
+                self.meds_taken.turn_on().await;
             }
             Some(IKEAShortcutButtonAction::BrightnessMoveUp) => {
                 info!("Medication reminder unimplemented");
@@ -72,12 +69,11 @@ impl MedicationReminder {
         Ok(())
     }
 
-    async fn handle_shower_state(&self, args: HandlerArgs) -> ! {
-        let medication_taken = InputBoolean::new("input_boolean.medication_taken", &args.ha_client);
+    async fn handle_shower_state(&self) -> ! {
         while let Some(v) = self.shower_active.recv_new_value::<OnOff, _>().await {
             debug!("shower state new: {:?}", v);
-            medication_taken.set(v).await;
-            let s = medication_taken.get().await;
+            self.meds_taken.set(v).await;
+            let s = self.meds_taken.get().await;
             debug!("medication taken state: {:?}", s);
         }
         std::future::pending().await

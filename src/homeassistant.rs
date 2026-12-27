@@ -6,9 +6,10 @@ use std::{
     time::Duration,
 };
 
+use anyhow::bail;
 use hass_rs::{self, HassClient, HassError, HassEvent, WSEvent};
 use log::{debug, error, info, trace, warn};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::Deserialize;
 use serde_json::json;
 use tokio::{
     sync::{Mutex, RwLock, SetOnce, mpsc},
@@ -281,19 +282,33 @@ struct GetResponse {
     state: String,
 }
 
-pub struct InputBoolean<'a> {
-    id: String,
-    client: &'a HAClient,
+/// Generic trait for all HA entities.
+pub trait Entity {
+    fn id(&self) -> &str;
 }
-impl<'a> InputBoolean<'a> {
-    pub fn new<S: Into<String>>(id: S, client: &'a HAClient) -> Self {
+/// Objects that require being provided with a HAClient after initialisation.
+/// Intent is to initialise something like `InputBoolean::new("my-switch")` in
+/// the const global handler to make an easy handle for methods to refer to, then to
+/// init the actual client object using this interface later.
+pub trait LazyClientInit: Entity {
+    fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()>;
+}
+
+pub struct InputBoolean {
+    id: &'static str,
+    client: SetOnce<Arc<HAClient>>,
+}
+impl InputBoolean {
+    pub const fn new(id: &'static str) -> Self {
         Self {
-            id: id.into(),
-            client,
+            id,
+            client: SetOnce::const_new(),
         }
     }
     async fn call(&self, action: &str) {
         self.client
+            .wait()
+            .await
             .call_service("input_boolean", action, Some(json!({"entity_id": self.id})))
             .await
     }
@@ -315,6 +330,19 @@ impl<'a> InputBoolean<'a> {
         .await
     }
     pub async fn get(&self) -> State<OnOff> {
-        self.client.get(&self.id).await.state.into()
+        self.client.wait().await.get(self.id).await.state.into()
+    }
+}
+impl Entity for InputBoolean {
+    fn id(&self) -> &str {
+        self.id
+    }
+}
+impl LazyClientInit for InputBoolean {
+    fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()> {
+        if self.client.set(ha_client).is_err() {
+            bail!("SetOnce already set");
+        }
+        Ok(())
     }
 }
