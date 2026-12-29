@@ -1,4 +1,3 @@
-use clap::Parser;
 use log::{error, info, warn};
 use rumqttc::{AsyncClient, ConnectionError, Event, EventLoop, MqttOptions, Packet, QoS};
 use std::{sync::Arc, time::Duration};
@@ -10,6 +9,7 @@ mod handler;
 mod homeassistant;
 mod mqtt_types;
 mod ticker;
+use crate::args::ARGS;
 use crate::handler::{Handler, HandlerArgs};
 
 mod handlers {
@@ -25,26 +25,26 @@ const HANDLERS: [&'static dyn Handler; 1] = [
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     env_logger::init();
-    let args = args::Args::parse();
+    std::sync::LazyLock::force(&args::ARGS);
 
-    let mut mqttoptions = MqttOptions::new("bms", &args.mqtt_host, args.mqtt_port);
+    let mut mqttoptions = MqttOptions::new("bms", &ARGS.mqtt_host, ARGS.mqtt_port);
     mqttoptions.set_keep_alive(Duration::from_secs(5));
-    mqttoptions.set_credentials(&args.mqtt_username, &args.mqtt_password);
+    mqttoptions.set_credentials(&ARGS.mqtt_username, &ARGS.mqtt_password);
     mqttoptions.set_max_packet_size(1_000_000, 1_000_000);
 
     info!(
         "Connecting to MQTT on {}:{}",
-        args.mqtt_host, args.mqtt_port
+        ARGS.mqtt_host, ARGS.mqtt_port
     );
     let (mqtt_client, mut eventloop) = AsyncClient::new(mqttoptions, 256);
 
-    if let Some(regex) = args.sniff_topics {
+    if let Some(regex) = &ARGS.sniff_topics {
         mqtt_client.subscribe(".*", QoS::AtLeastOnce).await?;
         sniffer(regex, eventloop).await;
         return Ok(());
     }
 
-    let ha_client = homeassistant::HAClient::new(args.ha_sockaddr, args.ha_token);
+    let ha_client = homeassistant::HAClient::new(ARGS.ha_sockaddr.clone(), ARGS.ha_token.clone());
 
     let mut joinset = JoinSet::new();
     for handler in HANDLERS {
@@ -117,7 +117,7 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn sniffer(regex: regex::Regex, mut eventloop: EventLoop) {
+async fn sniffer(regex: &regex::Regex, mut eventloop: EventLoop) {
     loop {
         match eventloop.poll().await {
             Ok(Event::Incoming(Packet::Publish(p))) => {
