@@ -5,8 +5,8 @@ use std::{sync::Arc, time::Duration};
 use tokio::task::JoinSet;
 
 use crate::{
-    homeassistant::{EntitySubscription, HAClient, LazyClientInit},
-    mqtt_types::Entity,
+    homeassistant::{self as ha, HAClient},
+    mqtt_types as mqtt,
 };
 
 #[derive(Clone)]
@@ -45,13 +45,10 @@ impl HandlerArgs {
 }
 
 pub trait Handler {
-    fn mqtt_entities(&self) -> Vec<&dyn Entity> {
+    fn mqtt_entities(&self) -> Vec<&dyn mqtt::Entity> {
         vec![]
     }
-    fn ha_entities(&self) -> Vec<&dyn LazyClientInit> {
-        vec![]
-    }
-    fn ha_subscriptions(&self) -> Vec<&EntitySubscription> {
+    fn ha_entities(&self) -> Vec<&dyn ha::Entity> {
         vec![]
     }
 

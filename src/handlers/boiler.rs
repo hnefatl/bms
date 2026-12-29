@@ -20,7 +20,7 @@ use serde_with::{DisplayFromStr, DurationSeconds, serde_as};
 use tokio::task::JoinSet;
 
 use crate::handler::retry;
-use crate::homeassistant::Button;
+use crate::homeassistant::{Button, Entity};
 use crate::{args::ARGS, handler::HandlerArgs};
 
 const UBUS_API: &str = "http://10.20.10.1/ubus";
@@ -64,7 +64,7 @@ pub struct BoilerBooster {
     boiler_boost: Button,
 }
 impl crate::handler::Handler for BoilerBooster {
-    fn ha_entities(&self) -> Vec<&dyn crate::homeassistant::LazyClientInit> {
+    fn ha_entities(&self) -> Vec<&dyn Entity> {
         vec![&self.boiler_boost]
     }
 

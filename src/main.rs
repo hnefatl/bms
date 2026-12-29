@@ -4,7 +4,6 @@ use std::{sync::Arc, time::Duration};
 use tokio::task::JoinSet;
 
 mod args;
-mod ha_types;
 mod handler;
 mod homeassistant;
 mod mqtt_types;
@@ -44,7 +43,10 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let ha_client = homeassistant::HAClient::new(ARGS.ha_sockaddr.clone(), ARGS.ha_token.clone());
+    let ha_client = Arc::new(homeassistant::HAClient::new(
+        ARGS.ha_sockaddr.clone(),
+        ARGS.ha_token.clone(),
+    ));
 
     let mut joinset = JoinSet::new();
     for handler in HANDLERS {
@@ -56,24 +58,17 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .unwrap();
         }
-        for subscription in handler.ha_subscriptions() {
-            info!("Subscribing to ha entity: {}", subscription.id);
-            ha_client.subscribe(subscription).await;
-        }
-    }
-
-    let ha_client_arc = Arc::new(ha_client);
-    for handler in HANDLERS {
         for entity in handler.ha_entities() {
             info!("Initialising ha entity: {}", entity.id());
-            if let Err(e) = entity.init_client(ha_client_arc.clone()) {
+            ha_client.subscribe(entity).await;
+            if let Err(e) = entity.init_client(ha_client.clone()) {
                 error!("Failed to initialise: {e}")
             }
         }
     }
 
     let (sender, receiver) = async_channel::bounded(256);
-    let handler_args = HandlerArgs::new(mqtt_client.clone(), receiver, ha_client_arc.clone());
+    let handler_args = HandlerArgs::new(mqtt_client.clone(), receiver, ha_client.clone());
 
     for handler in HANDLERS {
         handler.start(&mut joinset, handler_args.clone());
@@ -108,8 +103,8 @@ async fn main() -> anyhow::Result<()> {
     info!("Waiting for handlers to terminate...");
     while let Some(Err(_)) = joinset.join_next().await {}
     info!("Waiting for HA client to terminate...");
-    let arc_count = Arc::strong_count(&ha_client_arc);
-    if let Ok(client) = Arc::try_unwrap(ha_client_arc) {
+    let arc_count = Arc::strong_count(&ha_client);
+    if let Ok(client) = Arc::try_unwrap(ha_client) {
         client.close().await;
     } else {
         warn!("Dangling references to HA client (approx {arc_count}), not cleaning up properly.",);

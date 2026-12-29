@@ -2,10 +2,11 @@ use log::{debug, info};
 use tokio::task::JoinSet;
 
 use crate::{
-    ha_types::OnOff,
     handler::{HandlerArgs, loopable},
-    homeassistant::{EntitySubscription, InputBoolean, LazyClientInit},
-    mqtt_types::{AqaraTemperatureSensor, Entity, IKEAShortcutButton, IKEAShortcutButtonAction},
+    homeassistant::{self as ha, InputBoolean, OnOff, Subscribable, SwitchLike},
+    mqtt_types::{
+        self as mqtt, AqaraTemperatureSensor, IKEAShortcutButton, IKEAShortcutButtonAction,
+    },
 };
 
 const RESET_TIME: jiff::civil::Time = jiff::civil::Time::constant(2, 0, 0, 0);
@@ -14,25 +15,22 @@ pub static MEDICATION_REMINDER: MedicationReminder = MedicationReminder {
     meds_taken: InputBoolean::new("input_boolean.medication_taken"),
     meds_switch: IKEAShortcutButton::new("zigbee2mqtt/medication_switch"),
     bathroom_sensor: AqaraTemperatureSensor::new("zigbee2mqtt/bathroom"),
-    shower_active: EntitySubscription::new("input_boolean.shower_active"),
+    shower_active: InputBoolean::new("input_boolean.shower_active"),
 };
 
 pub struct MedicationReminder {
     meds_taken: InputBoolean,
     meds_switch: IKEAShortcutButton,
     bathroom_sensor: AqaraTemperatureSensor,
-    shower_active: EntitySubscription,
+    shower_active: InputBoolean,
 }
 
 impl crate::handler::Handler for MedicationReminder {
-    fn mqtt_entities(&self) -> Vec<&dyn Entity> {
+    fn mqtt_entities(&self) -> Vec<&dyn mqtt::Entity> {
         vec![&self.meds_switch, &self.bathroom_sensor]
     }
-    fn ha_subscriptions(&self) -> Vec<&EntitySubscription> {
-        vec![&self.shower_active]
-    }
-    fn ha_entities(&self) -> Vec<&dyn LazyClientInit> {
-        vec![&self.meds_taken]
+    fn ha_entities(&self) -> Vec<&dyn ha::Entity> {
+        vec![&self.shower_active, &self.meds_taken]
     }
 
     fn start(&'static self, tasks: &mut JoinSet<!>, args: HandlerArgs) {

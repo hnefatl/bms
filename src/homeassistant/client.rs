@@ -1,62 +1,18 @@
-use std::{
-    collections::HashMap,
-    fmt::{Debug, Display},
-    marker::PhantomData,
-    str::FromStr,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, fmt::Display, sync::Arc, time::Duration};
 
-use anyhow::bail;
 use hass_rs::{self, HassClient, HassError, HassEvent, WSEvent};
 use log::{debug, error, info, trace, warn};
 use serde::Deserialize;
-use serde_json::json;
 use tokio::{
-    sync::{Mutex, RwLock, SetOnce, mpsc},
+    sync::{Mutex, RwLock, mpsc},
     task::JoinHandle,
     time::{interval, timeout},
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use crate::ha_types::{OnOff, State, TypedEvent};
+use crate::homeassistant::entities::Entity;
 
 const STATE_CHANGED_EVENT: &str = "state_changed";
-
-/// User-facing construction of an entity state subscription.
-pub struct EntitySubscription {
-    pub id: &'static str,
-    /// A channel to receive events on the relevant entity ID from.
-    /// SetOnce to allow waiting for initialisation, Mutex to allow mutating access to the inner channel.
-    pub receiver: SetOnce<Mutex<mpsc::Receiver<HassEvent>>>,
-}
-impl EntitySubscription {
-    pub const fn new(entity_id: &'static str) -> Self {
-        Self {
-            id: entity_id,
-            receiver: SetOnce::const_new(),
-        }
-    }
-    /// Receive the next state change and parse the HA payload into a type.
-    /// If the message can't be parsed, a warning is logged and `None` is returned.
-    pub async fn recv<T: FromStr<Err = E>, E: Display>(&self) -> Option<TypedEvent<T>> {
-        let event = self.receiver.wait().await.lock().await.recv().await?;
-
-        Some(TypedEvent {
-            old: event.data.old_state.into(),
-            new: event.data.new_state.into(),
-        })
-    }
-    /// Return the next new state from the channel, warning but ignoring invalid values.
-    pub async fn recv_new_value<T: Debug + FromStr<Err = Err>, Err: Display>(&self) -> Option<T> {
-        loop {
-            match self.recv().await?.new {
-                State::Value(v) => return Some(v),
-                v => warn!("Bad value for {}: {:?}", self.id, v),
-            }
-        }
-    }
-}
 
 type Subscriptions = Arc<RwLock<HashMap<String, Vec<mpsc::Sender<HassEvent>>>>>;
 
@@ -90,16 +46,13 @@ impl HAClient {
         }
     }
 
-    /// Subscribe to state-changed events for a given entity ID.
-    pub async fn subscribe(&self, subscription: &EntitySubscription) {
+    /// Subscribe to state-changed events for a given entity.
+    pub async fn subscribe<E: Entity + ?Sized>(&self, entity: &E) {
         let (s, r) = mpsc::channel(256);
         let mut subscriptions = self.subscriptions.write().await;
-        subscriptions
-            .entry(subscription.id.into())
-            .or_default()
-            .push(s);
-        if subscription.receiver.set(Mutex::new(r)).is_err() {
-            error!("Receiver already set for {}", subscription.id);
+        subscriptions.entry(entity.id().into()).or_default().push(s);
+        if entity.set_receiver(r).is_err() {
+            error!("Receiver already set for {}", entity.id());
         }
     }
     async fn handle_subscriptions(
@@ -155,7 +108,7 @@ impl HAClient {
         }
     }
 
-    async fn get(&self, entity_id: &str) -> GetResponse {
+    pub async fn get(&self, entity_id: &str) -> GetResponse {
         async fn g(url: &str, token: &str) -> reqwest::Result<GetResponse> {
             let client = reqwest::Client::new();
             client
@@ -277,126 +230,7 @@ async fn try_ping(c: &mut HassClient) -> bool {
 }
 
 #[derive(Deserialize)]
-struct GetResponse {
+pub(crate) struct GetResponse {
     entity_id: String,
-    state: String,
-}
-
-/// Generic trait for all HA entities.
-pub trait Entity {
-    fn id(&self) -> &str;
-}
-/// Objects that require being provided with a HAClient after initialisation.
-/// Intent is to initialise something like `InputBoolean::new("my-switch")` in
-/// the const global handler to make an easy handle for methods to refer to, then to
-/// init the actual client object using this interface later.
-pub trait LazyClientInit: Entity {
-    fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()>;
-}
-
-pub trait SwitchLike {
-    const DOMAIN: &'static str;
-}
-pub struct SwitchLikeImpl<S: SwitchLike> {
-    id: &'static str,
-    client: SetOnce<Arc<HAClient>>,
-    p: PhantomData<S>,
-}
-impl<S: SwitchLike> SwitchLikeImpl<S> {
-    pub const fn new(id: &'static str) -> Self {
-        Self {
-            id,
-            client: SetOnce::const_new(),
-            p: PhantomData,
-        }
-    }
-    async fn call(&self, action: &str) {
-        self.client
-            .wait()
-            .await
-            .call_service(S::DOMAIN, action, Some(json!({"entity_id": self.id})))
-            .await
-    }
-    pub async fn turn_on(&self) {
-        self.call("turn_on").await
-    }
-    pub async fn turn_off(&self) {
-        self.call("turn_off").await
-    }
-    pub async fn toggle(&self) {
-        self.call("toggle").await
-    }
-    pub async fn set(&self, v: OnOff) {
-        self.call(if v == OnOff::On {
-            "turn_on"
-        } else {
-            "turn_off"
-        })
-        .await
-    }
-    pub async fn get(&self) -> State<OnOff> {
-        self.client.wait().await.get(self.id).await.state.into()
-    }
-}
-impl<S: SwitchLike> Entity for SwitchLikeImpl<S> {
-    fn id(&self) -> &str {
-        self.id
-    }
-}
-impl<S: SwitchLike> LazyClientInit for SwitchLikeImpl<S> {
-    fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()> {
-        if self.client.set(ha_client).is_err() {
-            bail!("SetOnce already set");
-        }
-        Ok(())
-    }
-}
-
-pub struct InputBooleanSwitch;
-impl SwitchLike for InputBooleanSwitch {
-    const DOMAIN: &'static str = "input_boolean";
-}
-pub type InputBoolean = SwitchLikeImpl<InputBooleanSwitch>;
-
-pub struct SwitchSwitch;
-impl SwitchLike for SwitchSwitch {
-    const DOMAIN: &'static str = "switch";
-}
-pub type Switch = SwitchLikeImpl<SwitchSwitch>;
-
-pub struct Button {
-    id: &'static str,
-    client: SetOnce<Arc<HAClient>>,
-}
-impl Button {
-    pub const fn new(id: &'static str) -> Self {
-        Self {
-            id,
-            client: SetOnce::const_new(),
-        }
-    }
-    async fn call(&self, action: &str) {
-        debug!("Pressing {}", self.id);
-        self.client
-            .wait()
-            .await
-            .call_service("button", action, Some(json!({"entity_id": self.id})))
-            .await
-    }
-    pub async fn press(&self) {
-        self.call("press").await
-    }
-}
-impl Entity for Button {
-    fn id(&self) -> &str {
-        self.id
-    }
-}
-impl LazyClientInit for Button {
-    fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()> {
-        if self.client.set(ha_client).is_err() {
-            bail!("SetOnce already set");
-        }
-        Ok(())
-    }
+    pub(crate) state: String,
 }

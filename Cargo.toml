@@ -22,3 +22,4 @@ hass-rs = "0.6"
 reqwest = { version = "0.13", features = ["json"] }
 macaddr = { version = "1", features = ["serde"] }
 serde_with = "3"
+async-trait = "0.1"
