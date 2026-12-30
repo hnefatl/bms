@@ -7,29 +7,29 @@ pub static ARGS: LazyLock<Args> = LazyLock::new(Args::parse);
 #[derive(Parser, Debug)]
 #[command(version)]
 pub struct Args {
-    #[arg(long, default_value = "localhost")]
+    #[arg(long, env, default_value = "localhost")]
     pub mqtt_host: String,
-    #[arg(long, default_value = "1883")]
+    #[arg(long, env, default_value = "1883")]
     pub mqtt_port: u16,
-    #[arg(long, default_value = "bms")]
+    #[arg(long, env, default_value = "bms")]
     /// Username to authenticate to the MQTT broker with.
     pub mqtt_username: String,
-    #[arg(long="mqtt-password-file", value_parser=parse_file_contents)]
+    #[arg(long="mqtt-password-file", env, value_parser=parse_file_contents)]
     /// Path to a file containing the MQTT broker password for the username.
     pub mqtt_password: String,
 
-    #[arg(long)]
+    #[arg(long, env)]
     /// The socket address (host + port, no protocol prefix) of HomeAssistant.
     /// This gets prefixed with https etc for websocket/https interaction.
     pub ha_sockaddr: String,
-    #[arg(long="ha-token-file", value_parser=parse_file_contents)]
+    #[arg(long="ha-token-file", env, value_parser=parse_file_contents)]
     pub ha_token: String,
 
-    #[arg(long="luci-password-file", value_parser=parse_file_contents)]
+    #[arg(long="luci-password-file", env, value_parser=parse_file_contents)]
     /// The password for the BMS account in OpenWRT RPCD.
     pub luci_password: String,
 
-    #[arg(long)]
+    #[arg(long, env)]
     /// Print the payloads received from the broker, don't run normal operations.
     pub sniff_topics: Option<regex::Regex>,
 }
