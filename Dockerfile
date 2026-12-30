@@ -24,7 +24,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked \
     && cp /app/target/release/bms /usr/local/bin/bms
 
-FROM alpine:3.21 AS runtime
+FROM alpine:3.25 AS runtime
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S bms && adduser -S bms -G bms
 
