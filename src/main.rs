@@ -27,7 +27,7 @@ async fn main() -> anyhow::Result<()> {
     info!("Running as UID: {}", getuid());
     std::sync::LazyLock::force(&args::ARGS);
 
-    let mut mqttoptions = MqttOptions::new("bms", &ARGS.mqtt_host, ARGS.mqtt_port);
+    let mut mqttoptions = MqttOptions::new(&ARGS.mqtt_id, &ARGS.mqtt_host, ARGS.mqtt_port);
     mqttoptions.set_keep_alive(Duration::from_secs(5));
     mqttoptions.set_credentials(&ARGS.mqtt_username, &ARGS.mqtt_password);
     mqttoptions.set_max_packet_size(1_000_000, 1_000_000);

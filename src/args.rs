@@ -17,6 +17,9 @@ pub struct Args {
     #[arg(long="mqtt-password-file", env, value_parser=parse_file_contents)]
     /// Path to a file containing the MQTT broker password for the username.
     pub mqtt_password: String,
+    #[arg(long, env, default_value = "bms")]
+    /// Client ID to send to the broker. Useful for disambiguating prod/dev clients.
+    pub mqtt_id: String,
 
     #[arg(long, env)]
     /// The socket address (host + port, no protocol prefix) of HomeAssistant.
