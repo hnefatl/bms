@@ -1,0 +1,6 @@
+target/
+result
+secrets/
+.direnv/
+.envrc
+.git/
