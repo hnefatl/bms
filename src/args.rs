@@ -25,6 +25,10 @@ pub struct Args {
     #[arg(long="ha-token-file", value_parser=parse_file_contents)]
     pub ha_token: String,
 
+    #[arg(long="luci-password-file", value_parser=parse_file_contents)]
+    /// The password for the BMS account in OpenWRT RPCD.
+    pub luci_password: String,
+
     #[arg(long)]
     /// Print the payloads received from the broker, don't run normal operations.
     pub sniff_topics: Option<regex::Regex>,

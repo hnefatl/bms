@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fmt::{Debug, Display},
+    marker::PhantomData,
     str::FromStr,
     sync::Arc,
     time::Duration,
@@ -294,22 +295,27 @@ pub trait LazyClientInit: Entity {
     fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()>;
 }
 
-pub struct InputBoolean {
+pub trait SwitchLike {
+    const DOMAIN: &'static str;
+}
+pub struct SwitchLikeImpl<S: SwitchLike> {
     id: &'static str,
     client: SetOnce<Arc<HAClient>>,
+    p: PhantomData<S>,
 }
-impl InputBoolean {
+impl<S: SwitchLike> SwitchLikeImpl<S> {
     pub const fn new(id: &'static str) -> Self {
         Self {
             id,
             client: SetOnce::const_new(),
+            p: PhantomData,
         }
     }
     async fn call(&self, action: &str) {
         self.client
             .wait()
             .await
-            .call_service("input_boolean", action, Some(json!({"entity_id": self.id})))
+            .call_service(S::DOMAIN, action, Some(json!({"entity_id": self.id})))
             .await
     }
     pub async fn turn_on(&self) {
@@ -333,12 +339,61 @@ impl InputBoolean {
         self.client.wait().await.get(self.id).await.state.into()
     }
 }
-impl Entity for InputBoolean {
+impl<S: SwitchLike> Entity for SwitchLikeImpl<S> {
     fn id(&self) -> &str {
         self.id
     }
 }
-impl LazyClientInit for InputBoolean {
+impl<S: SwitchLike> LazyClientInit for SwitchLikeImpl<S> {
+    fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()> {
+        if self.client.set(ha_client).is_err() {
+            bail!("SetOnce already set");
+        }
+        Ok(())
+    }
+}
+
+pub struct InputBooleanSwitch;
+impl SwitchLike for InputBooleanSwitch {
+    const DOMAIN: &'static str = "input_boolean";
+}
+pub type InputBoolean = SwitchLikeImpl<InputBooleanSwitch>;
+
+pub struct SwitchSwitch;
+impl SwitchLike for SwitchSwitch {
+    const DOMAIN: &'static str = "switch";
+}
+pub type Switch = SwitchLikeImpl<SwitchSwitch>;
+
+pub struct Button {
+    id: &'static str,
+    client: SetOnce<Arc<HAClient>>,
+}
+impl Button {
+    pub const fn new(id: &'static str) -> Self {
+        Self {
+            id,
+            client: SetOnce::const_new(),
+        }
+    }
+    async fn call(&self, action: &str) {
+        debug!("Pressing {}", self.id);
+        self.client
+            .wait()
+            .await
+            .call_service("button", action, Some(json!({"entity_id": self.id})))
+            .await
+    }
+    pub async fn press(&self) {
+        self.call("press").await
+    }
+}
+impl Entity for Button {
+    fn id(&self) -> &str {
+        self.id
+    }
+}
+impl LazyClientInit for Button {
     fn init_client(&self, ha_client: Arc<HAClient>) -> anyhow::Result<()> {
         if self.client.set(ha_client).is_err() {
             bail!("SetOnce already set");

@@ -13,13 +13,13 @@ use crate::args::ARGS;
 use crate::handler::{Handler, HandlerArgs};
 
 mod handlers {
-    pub mod lights;
+    pub mod boiler;
     pub mod medication;
 }
 
-const HANDLERS: [&'static dyn Handler; 1] = [
+const HANDLERS: [&'static dyn Handler; 2] = [
     &crate::handlers::medication::MEDICATION_REMINDER,
-    //&crate::handlers::lights::HANDLER,
+    &crate::handlers::boiler::BOILER_BOOSTER,
 ];
 
 #[tokio::main]
