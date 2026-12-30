@@ -48,12 +48,11 @@ impl EntitySubscription {
         })
     }
     /// Return the next new state from the channel, warning but ignoring invalid values.
-    pub async fn recv_new_value<T: Debug + FromStr<Err = E>, E: Display>(&self) -> Option<T> {
-        match self.recv().await?.new {
-            State::Value(v) => Some(v),
-            v => {
-                warn!("Bad value for {}: {:?}", self.id, v);
-                None
+    pub async fn recv_new_value<T: Debug + FromStr<Err = Err>, Err: Display>(&self) -> Option<T> {
+        loop {
+            match self.recv().await?.new {
+                State::Value(v) => return Some(v),
+                v => warn!("Bad value for {}: {:?}", self.id, v),
             }
         }
     }
