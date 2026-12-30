@@ -9,6 +9,7 @@
 //! TODO: detect off-peak window and alert if boosting outside.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::{collections::HashMap, sync::LazyLock, time::Duration};
 
 use anyhow::{Context, bail};
@@ -20,7 +21,7 @@ use serde_with::{DisplayFromStr, DurationSeconds, serde_as};
 use tokio::task::JoinSet;
 
 use crate::handler::retry;
-use crate::homeassistant::{Button, Entity};
+use crate::homeassistant::{Button, Entity, HAClient};
 use crate::{args::ARGS, handler::HandlerArgs};
 
 const UBUS_API: &str = "http://10.20.10.1/ubus";
@@ -68,12 +69,12 @@ impl crate::handler::Handler for BoilerBooster {
         vec![&self.boiler_boost]
     }
 
-    fn start(&'static self, tasks: &mut JoinSet<!>, _args: HandlerArgs) {
-        tasks.spawn(self.task_wait_for_boiler_boosts());
+    fn start(&'static self, tasks: &mut JoinSet<!>, args: HandlerArgs) {
+        tasks.spawn(self.task_wait_for_boiler_boosts(args.ha_client));
     }
 }
 impl BoilerBooster {
-    async fn task_wait_for_boiler_boosts(&self) -> ! {
+    async fn task_wait_for_boiler_boosts(&self, client: Arc<HAClient>) -> ! {
         loop {
             if let Err(e) = Self::sleep_until_boost_time().await {
                 error!("{e}");
@@ -87,11 +88,19 @@ impl BoilerBooster {
                 }
             };
             let num_boosts = people.len() - 1;
-            info!("Boosting boiler {num_boosts} times for people: {people:?}");
+            let people_string = people.iter().copied().collect::<Vec<_>>().join(",");
+            info!("Boosting boiler {num_boosts} times for people: {people_string}");
             for _ in 0..num_boosts {
                 self.boiler_boost.press().await;
                 debug!("Boosted boiler");
                 tokio::time::sleep(BOOST_DURATION).await;
+            }
+
+            if num_boosts > 0 {
+                let notification_text = format!("Boosted {num_boosts} times for {people_string}");
+                client
+                    .send_phone_notification(None, Some(notification_text))
+                    .await
             }
         }
     }

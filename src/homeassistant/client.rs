@@ -131,6 +131,22 @@ impl HAClient {
         }
     }
 
+    pub async fn send_phone_notification(&self, title: Option<String>, message: Option<String>) {
+        let mut payload = HashMap::<&str, String>::new();
+        if let Some(title) = title {
+            payload.insert("title", title);
+        }
+        if let Some(message) = message {
+            payload.insert("message", message);
+        }
+        let Ok(payload) = serde_json::to_value(&payload) else {
+            error!("Failed to parse notification payload: {payload:?}");
+            return;
+        };
+        self.call_service("notify", "mobile_app_keith_phone", Some(payload))
+            .await;
+    }
+
     pub async fn close(self) {
         self.event_reader_handle.abort();
         self.keepalive_handle.abort();
