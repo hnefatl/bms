@@ -24,6 +24,7 @@ const HANDLERS: [&'static dyn Handler; 2] = [
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     env_logger::init();
+    info!("Running as UID: {}", getuid());
     std::sync::LazyLock::force(&args::ARGS);
 
     let mut mqttoptions = MqttOptions::new("bms", &ARGS.mqtt_host, ARGS.mqtt_port);
@@ -134,4 +135,12 @@ async fn sniffer(regex: &regex::Regex, mut eventloop: EventLoop) {
             }
         }
     }
+}
+
+#[cfg(unix)]
+fn getuid() -> u32 {
+    unsafe extern "C" {
+        fn getuid() -> u32;
+    }
+    unsafe { getuid() }
 }
