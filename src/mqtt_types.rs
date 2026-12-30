@@ -28,7 +28,10 @@ impl<Payload: DeserializeOwned> EntityImpl<Payload> {
         match serde_json::from_slice(&p.payload) {
             Ok(e) => Some(e),
             Err(e) => {
-                error!("failed to deserialize payload ({}): {:?}", e, p.payload);
+                error!(
+                    "failed to deserialize payload on '{}' ({}): {:?}",
+                    p.topic, e, p.payload
+                );
                 None
             }
         }
