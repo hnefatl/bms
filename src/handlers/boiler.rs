@@ -19,6 +19,7 @@ use serde_json::json;
 use serde_with::{DisplayFromStr, DurationSeconds, serde_as};
 use tokio::task::JoinSet;
 
+use crate::handler::retry;
 use crate::homeassistant::Button;
 use crate::{args::ARGS, handler::HandlerArgs};
 
@@ -74,14 +75,14 @@ impl crate::handler::Handler for BoilerBooster {
 impl BoilerBooster {
     async fn task_wait_for_boiler_boosts(&self) -> ! {
         loop {
-            if let Err(e) = self.sleep_until_boost_time().await {
+            if let Err(e) = Self::sleep_until_boost_time().await {
                 error!("{e}");
                 tokio::time::sleep(Duration::from_mins(1)).await;
             }
-            let people = match self.get_people().await {
+            let people = match retry(3, Duration::from_secs(1), Self::get_people).await {
                 Ok(people) => people,
                 Err(e) => {
-                    error!("{e:#?}");
+                    error!("{e}");
                     continue;
                 }
             };
@@ -95,7 +96,7 @@ impl BoilerBooster {
         }
     }
 
-    async fn sleep_until_boost_time(&self) -> Result<(), jiff::Error> {
+    async fn sleep_until_boost_time() -> Result<(), jiff::Error> {
         let now = jiff::ZonedDateTime::now();
         let target = {
             let t = now.with().time(BOOST_TIME).build()?;
@@ -108,8 +109,8 @@ impl BoilerBooster {
         Ok(())
     }
 
-    async fn get_people(&self) -> anyhow::Result<HashSet<&'static str>> {
-        let leases = self.get_router_macs().await?;
+    async fn get_people() -> anyhow::Result<HashSet<&'static str>> {
+        let leases = Self::get_router_macs().await?;
 
         let mut people = HashSet::new();
         for lease in leases.dhcp_leases {
@@ -128,7 +129,7 @@ impl BoilerBooster {
     }
 
     /// Get the current set of DHCPv4 MACs present on the router.
-    async fn get_router_macs(&self) -> anyhow::Result<GetLeasesResult> {
+    async fn get_router_macs() -> anyhow::Result<GetLeasesResult> {
         // https://openwrt.org/docs/techref/ubus#access_to_ubus_over_http
 
         /// POST to the ubus API, return the "result" field inside if the status is 0==OK.

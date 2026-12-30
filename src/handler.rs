@@ -1,7 +1,7 @@
 use async_channel::{Receiver, RecvError};
-use log::error;
+use log::{error, warn};
 use rumqttc::{AsyncClient, Event, Packet, Publish};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tokio::task::JoinSet;
 
 use crate::{
@@ -65,4 +65,30 @@ pub async fn loopable<T: Clone, F: AsyncFn(T) -> anyhow::Result<()>>(t: T, f: F)
             error!("{}", e)
         }
     }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("RetryError: {errs:#?}")]
+pub struct RetryError {
+    errs: Vec<anyhow::Error>,
+}
+pub async fn retry<T, F: AsyncFn() -> anyhow::Result<T>>(
+    times: usize,
+    delay: Duration,
+    f: F,
+) -> Result<T, RetryError> {
+    let mut errs = vec![];
+    for i in 1..=times {
+        match f().await {
+            Ok(v) => return Ok(v),
+            Err(e) => {
+                warn!("Failed in retry loop with error: {e}");
+                errs.push(e);
+                if i != times {
+                    tokio::time::sleep(delay).await;
+                }
+            }
+        }
+    }
+    Err(RetryError { errs })
 }
